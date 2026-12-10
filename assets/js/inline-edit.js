@@ -73,11 +73,22 @@
         return;
       }
       if (cmd === 'link') {
-        const url = window.prompt('URL ссылки', 'https://');
-        if (url) {
-          document.execCommand('createLink', false, url);
-        }
+        // Окно забирает фокус — запоминаем выделение и восстанавливаем перед createLink
+        const selection = window.getSelection();
+        const range = selection && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+        const ask = window.Motorchk && typeof Motorchk.prompt === 'function'
+          ? Motorchk.prompt({ title: 'Ссылка', message: 'Адрес ссылки (URL)', value: 'https://', confirmText: 'Вставить' })
+          : Promise.resolve(window.prompt('URL ссылки', 'https://'));
+        const url = await ask;
         blockEl.focus();
+        if (range) {
+          const current = window.getSelection();
+          current.removeAllRanges();
+          current.addRange(range);
+        }
+        if (url && url.trim() !== '' && url.trim() !== 'https://') {
+          document.execCommand('createLink', false, url.trim());
+        }
         return;
       }
       if (cmd === 'cancel') {
@@ -102,7 +113,11 @@
       return;
     }
     if (isError) {
-      window.alert(message);
+      if (window.Motorchk && typeof Motorchk.alert === 'function') {
+        Motorchk.alert({ title: 'Ошибка', message });
+      } else {
+        window.alert(message);
+      }
     }
   }
 

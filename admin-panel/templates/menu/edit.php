@@ -196,7 +196,10 @@ $pagesJson = htmlspecialchars(json_encode($pages, JSON_UNESCAPED_UNICODE), ENT_Q
                     hx-target="#menu-editor"
                     hx-swap="outerHTML"
                     class="mc-sheet__foot"
-                    onsubmit="return confirm('Удалить это меню?');"
+                    data-mc-confirm="Меню «<?= htmlspecialchars($locationId) ?>» будет удалено."
+                    data-mc-confirm-title="Удалить меню?"
+                    data-mc-confirm-ok="Удалить"
+                    data-mc-confirm-danger
                 >
                     <?= Csrf::field() ?>
                     <input type="hidden" name="action" value="delete_location">

@@ -20,6 +20,7 @@
     <link href="/core/assets/css/admin.css" rel="stylesheet">
     <script src="/core/assets/js/htmx.min.js" defer></script>
     <script src="/core/assets/js/toast.js" defer></script>
+    <script src="/core/assets/js/dialog.js" defer></script>
     <?php foreach ($layoutScripts ?? [] as $layoutScript): ?><script src="<?= htmlspecialchars($layoutScript, ENT_QUOTES, 'UTF-8') ?>" defer></script>
     <?php endforeach; ?><script src="/core/assets/js/alpine.min.js" defer></script>
     <style>

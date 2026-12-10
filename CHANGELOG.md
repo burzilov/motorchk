@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.10 — 2026-12-10
+
+### Диалоги админки вместо окон браузера
+
+- Новый `core/assets/js/dialog.js` подключается на всех страницах админки (после `toast.js`). API: `Motorchk.confirm({ title, message, confirmText, cancelText, danger })` → `Promise<boolean>`, `Motorchk.prompt({ title, message, value, placeholder })` → `Promise<string|null>`, `Motorchk.alert({ title, message })` → `Promise<void>`. Окна на нативном `<dialog>` в стиле `mc-confirm` / `mc-modal`, без фреймворков и SVG.
+- Клавиатура: Esc — отмена, Enter — кнопка в фокусе (в `prompt` — «ОК»), при `danger` фокус на «Отмена»; фокус возвращается на элемент, открывший окно; нажатия внутри окна не доходят до горячих клавиш страницы. Подписи кнопок по умолчанию — по `<html lang>` (ru/en). Без поддержки `<dialog>` — откат к `confirm()` / `prompt()` / `alert()`.
+- Атрибут `data-mc-confirm` (+ `-title`, `-ok`, `-cancel`, `-danger`) для форм, htmx-элементов (через `htmx:confirm`) и ссылок.
+- В ядре браузерные окна заменены: удаление меню (`menu/edit.php`), адрес ссылки и ошибки в inline-edit (`inline-edit.js`, выделение текста восстанавливается после окна). Тема-пример подключает `dialog.js` перед `inline-edit.js`.
+- Плагины могут пользоваться окнами без повышения `core` в `plugin.json`: проверка `Motorchk.confirm` и откат к `window.confirm` (пример в `docs/10-plugins.md`).
+- Тесты: `php tests/dialog.php`. Документация: `docs/10-plugins.md` («Диалоги админки»).
+- `install/migrate.php` не менялся. Обновление с 0.8.9 выполняет прежние шаги: замена `themes/example`, запись версии ядра и сброс кеша.
+
 ## 0.8.9 — 2026-11-28
 
 ### Заявки: выделение значений

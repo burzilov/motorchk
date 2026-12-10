@@ -326,7 +326,7 @@ $router = new AdminRouter($config);
 $a = strpos($body, 'a.js'); $alpine = strpos($body, 'alpine.min.js'); $late = strpos($body, 'late.js');
 check($st === 200 && $a !== false && $a < $alpine && $late > $alpine, 'scripts — до Alpine.js, scripts_after_alpine — после');
 [$st, $plain] = ti_capture(fn() => (new AdminRouter($config))->dispatchAdmin('/admin-panel/plugins/adm/plain'));
-check(str_contains($plain, "toast.js\" defer></script>\n    <script src=\"/core/assets/js/alpine.min.js\" defer></script>\n    <style>"), 'без скриптов плагина <head> админки как в 0.3');
+check(str_contains($plain, "toast.js\" defer></script>\n    <script src=\"/core/assets/js/dialog.js\" defer></script>\n    <script src=\"/core/assets/js/alpine.min.js\" defer></script>\n    <style>"), 'без скриптов плагина <head> админки как в 0.3 (+ dialog.js с 0.8.10)');
 $_SESSION = [];
 
 ob_end_clean();
