@@ -192,6 +192,8 @@ return static function (PluginContext $plugin): void {
 | `registerPageField($key, $spec)` | поле в редакторе страницы; значение в front matter. Нужен `"page_fields": true`. С 0.8.5 |
 | `registerPagePanel($id, $spec)` | HTML-панель в редакторе страницы (`render` callable). Нужен `"page_fields": true`. С 0.8.5 |
 | `pages()->load/create/updateMeta/delete/children` | работа со страницами сайта и частичное обновление front matter. С 0.8.5 |
+| `pages()->duplicate($slug, $title, $leaf, $options)` | копия страницы с переводами под новым адресом (черновик). С 0.8.11 |
+| `pages()->translations($slug)`, `pages()->updateMeta($slug, $meta, $locale)` | языки переводов страницы и правка front matter перевода (`{slug}.{язык}.md`). С 0.8.11 |
 | `env('KEY')` | значение из `.env` сайта или `null` |
 
 ```php
@@ -313,7 +315,25 @@ $plugin->pages()->updateMeta($slug, [
 ]);
 ```
 
-`updateMeta` меняет только переданные ключи, сохраняет Markdown-блоки и под блокировкой файла перечитывает актуальный front matter. `null` в значении удаляет ключ. Менять `slug`/`parent`/`created_at` этим методом нельзя.
+`updateMeta` меняет только переданные ключи, сохраняет Markdown-блоки и под блокировкой файла перечитывает актуальный front matter. `null` в значении удаляет ключ. Менять `slug`/`parent`/`created_at` этим методом нельзя. С 0.8.11 третий аргумент `$locale` правит файл перевода (`updateMeta('catalog', ['rows' => …], 'en')` → `catalog.en.md`, `slug` в перевод не пишется); какие переводы есть — `pages()->translations($slug)` (`['en']`).
+
+Копия страницы (с 0.8.11):
+
+```php
+$copy = $plugin->pages()->duplicate('catalog/p6', 'P6 PRO — копия', 'p6-copy', [
+    'titles' => ['en' => 'P6 PRO copy'],          // заголовки переводов; пусто — как у перевода оригинала
+    'meta' => ['images' => null, 'order' => 40],  // правки для всех копий; null убирает ключ
+    // 'parent' => 'catalog/other',               // по умолчанию — родитель оригинала
+]);
+// $copy === 'catalog/p6-copy'
+```
+
+- Копируются файл основного языка и все переводы рядом с ним (`p6.en.md` → `p6-copy.en.md`): front matter и Markdown-блоки как есть.
+- Копия — черновик: `published: false` у основного файла. Переводы сохраняют свой `published`, но на сайте видны, только когда опубликован оригинал. `created_at`/`updated_at` — текущее время, `menu` не копируется. В `meta` нельзя `slug`, `parent`, `created_at`, `updated_at`.
+- Файлы (картинки и т. п.) не копируются и не трогаются: ссылки в front matter остаются как есть, если их не убрать через `meta`.
+- Адрес проверяется по формату (`Slugifier::LEAF_PATTERN`) и занятости: занят, если есть `{адрес}.md` или любой `{адрес}.{язык}.md`. Ошибки — `InvalidArgumentException` («Некорректный адрес», «Адрес уже занят», «Укажите заголовок»), нет оригинала — `RuntimeException`. При сбое записи уже созданные файлы копии удаляются.
+
+**Адрес (slug) страницы.** Формат — `Slugifier::LEAF_PATTERN`: латиница в нижнем регистре и цифры, слова через одиночный дефис (`neck-guard`, `p6`). Подпись поля в админке — «Адрес (slug)», подсказка — `Slugifier::LEAF_HINT` («Латиница в нижнем регистре, цифры и дефис»); плагинам с полем адреса лучше брать их же, чтобы название и правила были одинаковыми.
 
 **Данные** (относительные пути внутри `dataDir()`, без `..` и скрытых файлов): `dataPath($rel)`, `writeFile($rel, $content)` (через `FileWriter`, flock, папки создаются), `readFile($rel)`, `writeJson($rel, $data)`, `readJson($rel, $default)`, `readJsonStrict($rel, $default = [])`, `deleteFile($rel)`.
 

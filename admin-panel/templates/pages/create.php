@@ -76,8 +76,9 @@ $formScripts = $form['scripts'] ?? '';
 
                 <div class="mc-grid-2">
                     <div>
-                        <label class="mc-label" for="slug">Часть адреса</label>
-                        <input id="slug" name="slug" x-model="pageSlug" @input="slugTouched = true" type="text" class="mc-input">
+                        <label class="mc-label" for="slug">Адрес (slug)</label>
+                        <input id="slug" name="slug" x-model="pageSlug" @input="slugTouched = true" type="text" class="mc-input" pattern="<?= htmlspecialchars(Slugifier::LEAF_PATTERN) ?>" spellcheck="false" autocomplete="off" aria-describedby="slug-hint">
+                        <p class="mc-hint" id="slug-hint"><?= htmlspecialchars(Slugifier::LEAF_HINT) ?></p>
                     </div>
                     <div>
                         <label class="mc-label" for="parent">Родитель</label>

@@ -1037,7 +1037,7 @@ class AdminRouter
             $leafSlug = Slugifier::slugify($title);
         }
         if (!Slugifier::isValidLeaf($leafSlug)) {
-            $errors[] = 'Некорректный slug';
+            $errors[] = 'Некорректный адрес';
         }
         if (!in_array($template, $this->listTemplates(), true)) {
             $errors[] = 'Шаблон не найден';

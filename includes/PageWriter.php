@@ -20,14 +20,14 @@ class PageWriter
     public function create(string $title, string $leafSlug, ?string $parent, string $template = 'default'): string
     {
         if (!Slugifier::isValidLeaf($leafSlug)) {
-            throw new InvalidArgumentException('Некорректный slug');
+            throw new InvalidArgumentException('Некорректный адрес');
         }
 
         $fullSlug = Slugifier::buildFullSlug($parent, $leafSlug);
         $filePath = $this->pageLoader->slugToPath($fullSlug);
 
         if (is_file($filePath)) {
-            throw new InvalidArgumentException('Страница с таким slug уже существует');
+            throw new InvalidArgumentException('Адрес уже занят');
         }
 
         $now = date('c');
@@ -67,10 +67,11 @@ class PageWriter
             $newSlug = 'index';
             $parent = null;
         } else {
-            if (!Slugifier::isValidLeaf($leafSlug)) {
-                throw new InvalidArgumentException('Некорректный slug');
-            }
             $newSlug = Slugifier::buildFullSlug($parent, $leafSlug);
+            // формат проверяется, только если адрес меняют: страницы со старым адресом (с «_») сохраняются как есть
+            if ($leafSlug !== Slugifier::leafFromSlug($oldSlug) && !Slugifier::isValidLeaf($leafSlug)) {
+                throw new InvalidArgumentException('Некорректный адрес');
+            }
         }
 
         $oldPath = $this->pageLoader->slugToPath($oldSlug);
@@ -158,7 +159,7 @@ class PageWriter
         }
 
         if (is_file($newPath)) {
-            throw new InvalidArgumentException('Целевой slug уже занят');
+            throw new InvalidArgumentException('Целевой адрес уже занят');
         }
 
         $dir = dirname($newPath);
@@ -234,6 +235,159 @@ class PageWriter
         return $deletedSlugs;
     }
 
+    /**
+     * Копия страницы под новым адресом: файл основного языка и все его переводы рядом ({slug}.{язык}.md).
+     * Копия — черновик (published: false у основного файла; переводы сохраняют свой флаг, но видны,
+     * только когда опубликован оригинал), created_at/updated_at — текущее время, menu не копируется.
+     * Текст (блоки) и остальной front matter копируются как есть; $options['meta'] — правки для всех
+     * копий: ключ → значение, null — убрать ключ. Нельзя: slug, parent, created_at, updated_at.
+     * $options['titles'] — заголовки переводов по коду языка (пусто — заголовок перевода оригинала).
+     * $options['parent'] — родитель копии (по умолчанию — родитель оригинала).
+     * Адрес занят, если есть {адрес}.md или любой {адрес}.{язык}.md. При сбое записи уже созданные файлы удаляются.
+     *
+     * @param array{meta?: array<string, mixed>, titles?: array<string, string>, parent?: ?string} $options
+     */
+    public function duplicate(string $sourceSlug, string $title, string $leafSlug, array $options = []): string
+    {
+        $sourceSlug = trim($sourceSlug, '/');
+        if ($sourceSlug === '' || $sourceSlug === 'index') {
+            throw new InvalidArgumentException('Главную страницу копировать нельзя');
+        }
+        $title = trim($title);
+        if ($title === '') {
+            throw new InvalidArgumentException('Укажите заголовок');
+        }
+        $leafSlug = trim($leafSlug);
+        if (!Slugifier::isValidLeaf($leafSlug)) {
+            throw new InvalidArgumentException('Некорректный адрес');
+        }
+        $meta = (array) ($options['meta'] ?? []);
+        foreach (['slug', 'parent', 'created_at', 'updated_at'] as $key) {
+            if (array_key_exists($key, $meta)) {
+                throw new InvalidArgumentException('duplicate(): нельзя задавать «' . $key . '»');
+            }
+        }
+        $titles = (array) ($options['titles'] ?? []);
+
+        $sourcePath = $this->pageLoader->slugToPath($sourceSlug);
+        if (!is_file($sourcePath)) {
+            throw new RuntimeException('Страница не найдена');
+        }
+        $parent = array_key_exists('parent', $options)
+            ? (($options['parent'] ?? '') !== '' ? trim((string) $options['parent'], '/') : null)
+            : Slugifier::parentFromSlug($sourceSlug);
+        $newSlug = Slugifier::buildFullSlug($parent, $leafSlug);
+        $newPath = $this->pageLoader->slugToPath($newSlug);
+        if (is_file($newPath) || self::translationFiles($newPath) !== []) {
+            throw new InvalidArgumentException('Адрес уже занят');
+        }
+
+        $now = date('c');
+        $build = function (string $path, ?string $locale) use ($title, $titles, $meta, $newSlug, $parent, $now): string {
+            $parsed = $this->renderer->parseFile($path);
+            $fm = $parsed['front_matter'];
+            if ($locale === null) {
+                $fm['title'] = $title;
+                $fm['slug'] = $newSlug;
+                $fm['parent'] = $parent;
+                $fm['published'] = false;
+            } else {
+                $own = trim((string) ($titles[$locale] ?? ''));
+                if ($own !== '') {
+                    $fm['title'] = $own;
+                }
+                foreach (['slug' => $newSlug, 'parent' => $parent] as $key => $value) {
+                    if (array_key_exists($key, $fm)) {
+                        $fm[$key] = $value;
+                    }
+                }
+            }
+            unset($fm['menu']);
+            foreach ($meta as $key => $value) {
+                if (!is_string($key) || $key === '') {
+                    continue;
+                }
+                if ($value === null) {
+                    unset($fm[$key]);
+                } else {
+                    $fm[$key] = $value;
+                }
+            }
+            $fm['created_at'] = $now;
+            $fm['updated_at'] = $now;
+
+            return $this->renderer->serialize($fm, $parsed['blocks']);
+        };
+
+        // всё содержимое собирается до первой записи: ошибка разбора не оставит половину копии
+        $writes = [$newPath => $build($sourcePath, null)];
+        foreach (self::translationFiles($sourcePath) as $locale => $path) {
+            $writes[substr($newPath, 0, -3) . '.' . $locale . '.md'] = $build($path, $locale);
+        }
+
+        $dir = dirname($newPath);
+        $createdDir = !is_dir($dir);
+        if ($createdDir && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new RuntimeException('Не удалось создать директорию');
+        }
+        $written = [];
+        try {
+            foreach ($writes as $path => $content) {
+                if (is_file($path)) {
+                    throw new InvalidArgumentException('Адрес уже занят');
+                }
+                FileWriter::write($path, $content);
+                $written[] = $path;
+            }
+        } catch (Throwable $e) {
+            foreach ($written as $path) {
+                @unlink($path);
+            }
+            if ($createdDir) {
+                $this->cleanupEmptyDirs($dir);
+                @rmdir($dir);
+            }
+            throw $e;
+        }
+
+        foreach (array_keys(self::translationFiles($newPath)) as $locale) {
+            $this->cache->delete('page:' . $newSlug . '@' . $locale);
+        }
+        $this->invalidateAfterSave($newSlug, false);
+
+        return $newSlug;
+    }
+
+    /**
+     * Коды языков, на которые у страницы есть файл перевода ({slug}.{язык}.md), по алфавиту.
+     *
+     * @return list<string>
+     */
+    public function translationLocales(string $slug): array
+    {
+        return array_keys(self::translationFiles($this->pageLoader->slugToPath(trim($slug, '/'))));
+    }
+
+    /**
+     * Файлы переводов рядом с файлом страницы: about.md → ['en' => '…/about.en.md'].
+     *
+     * @return array<string, string>
+     */
+    private static function translationFiles(string $pagePath): array
+    {
+        $base = substr($pagePath, 0, -3);
+        $out = [];
+        foreach (glob(addcslashes($base, '*?[]') . '.*.md') ?: [] as $file) {
+            $code = substr($file, strlen($base) + 1, -3);
+            if (preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/', $code)) {
+                $out[$code] = $file;
+            }
+        }
+        ksort($out);
+
+        return $out;
+    }
+
     public function updateSiblingOrder(?string $parent, array $slugsInOrder): void
     {
         $position = 0;
@@ -258,10 +412,11 @@ class PageWriter
      * Частичное обновление front matter: меняются только ключи из $meta.
      * Нельзя менять slug, parent, created_at. Блоки Markdown не затрагиваются.
      * Неизвестные ядру ключи сохраняются — плагины пишут сюда свои поля.
+     * $locale (с 0.8.11) — правка файла перевода {slug}.{язык}.md; slug в нём не записывается.
      *
      * @param array<string, mixed> $meta
      */
-    public function updateMeta(string $slug, array $meta): void
+    public function updateMeta(string $slug, array $meta, ?string $locale = null): void
     {
         if ($meta === []) {
             return;
@@ -274,7 +429,10 @@ class PageWriter
             }
         }
 
-        $path = $this->pageLoader->slugToPath($slug);
+        if ($locale !== null && !preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/', $locale)) {
+            throw new InvalidArgumentException('updateMeta(): некорректный код языка');
+        }
+        $path = $this->pageLoader->slugToPath($slug, $locale);
         if (!is_file($path)) {
             throw new RuntimeException('Страница не найдена');
         }
@@ -307,7 +465,9 @@ class PageWriter
                 $frontMatter[$key] = $value;
             }
             $frontMatter['updated_at'] = date('c');
-            $frontMatter['slug'] = $slug;
+            if ($locale === null) {
+                $frontMatter['slug'] = $slug;
+            }
             unset($frontMatter['menu']);
 
             $content = $this->renderer->serialize($frontMatter, $parsed['blocks']);
@@ -320,6 +480,9 @@ class PageWriter
             fclose($fp);
         }
 
+        if ($locale !== null) {
+            $this->cache->delete('page:' . $slug . '@' . $locale);
+        }
         $this->invalidateAfterSave($slug, true);
     }
 

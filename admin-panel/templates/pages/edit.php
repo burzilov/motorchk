@@ -64,8 +64,9 @@ $asidePanels = array_values(array_filter($page_panels, static fn(array $p): bool
                 <?php if (!$is_index): ?>
                     <div class="mc-grid-2">
                         <div>
-                            <label class="mc-label" for="slug">Часть адреса</label>
-                            <input id="slug" name="slug" type="text" value="<?= htmlspecialchars($leaf_slug) ?>" class="mc-input">
+                            <label class="mc-label" for="slug">Адрес (slug)</label>
+                            <input id="slug" name="slug" type="text" value="<?= htmlspecialchars($leaf_slug) ?>" class="mc-input" spellcheck="false" autocomplete="off" aria-describedby="slug-hint">
+                            <p class="mc-hint" id="slug-hint"><?= htmlspecialchars(Slugifier::LEAF_HINT) ?></p>
                         </div>
                         <div>
                             <label class="mc-label" for="parent">Родитель</label>

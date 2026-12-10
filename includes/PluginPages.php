@@ -46,13 +46,36 @@ final class PluginPages
     /**
      * Частично обновить front matter: меняются только переданные ключи.
      * Нельзя менять slug/parent/created_at (для переименования — save ядра).
+     * $locale (с 0.8.11) — правка файла перевода {slug}.{язык}.md.
      * Содержимое Markdown-блоков не затрагивается.
      *
      * @param array<string, mixed> $meta
      */
-    public function updateMeta(string $slug, array $meta): void
+    public function updateMeta(string $slug, array $meta, ?string $locale = null): void
     {
-        $this->writer->updateMeta($slug, $meta);
+        $this->writer->updateMeta($slug, $meta, $locale);
+    }
+
+    /**
+     * Языки, на которые у страницы есть перевод ({slug}.{язык}.md), с 0.8.11. Перевод правится
+     * через updateMeta($slug, $meta, $locale).
+     *
+     * @return list<string>
+     */
+    public function translations(string $slug): array
+    {
+        return $this->writer->translationLocales($slug);
+    }
+
+    /**
+     * Копия страницы под новым адресом рядом с оригиналом (с 0.8.11): основной файл и все переводы,
+     * копия — черновик. Возвращает полный slug копии. Подробности и $options — PageWriter::duplicate().
+     *
+     * @param array{meta?: array<string, mixed>, titles?: array<string, string>, parent?: ?string} $options
+     */
+    public function duplicate(string $slug, string $title, string $leafSlug, array $options = []): string
+    {
+        return $this->writer->duplicate($slug, $title, $leafSlug, $options);
     }
 
     public function delete(string $slug): array
