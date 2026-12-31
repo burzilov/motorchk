@@ -306,7 +306,76 @@ check($st === 200 && str_contains($body, 'Команда') && !str_contains($bod
 [$st, $body] = $public('/about');
 check(str_contains($body, 'data-inline-edit="1"'), 'inline-edit на основном языке');
 [$st, $body] = $public('/en/about');
-check(!str_contains($body, 'data-inline-edit'), 'inline-edit выключен на других языках (он пишет в оригинал)');
+check(str_contains($body, 'data-inline-edit="1"') && str_contains($body, 'data-save-url="/admin-panel/pages/about/blocks?locale=en"'), 'inline-edit включён на языке перевода, сохранение — с locale=en (с 0.10.0)', $body);
+[$st, $body] = $public('/about');
+check(str_contains($body, 'data-save-url="/admin-panel/pages/about/blocks"'), 'inline-edit на основном языке сохраняет без locale');
+
+$saveBlock = static function (string $slug, ?string $locale, string $block, string $markdown, ?string $csrf = 'tok') use ($config): array {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_GET = $locale === null ? [] : ['locale' => $locale];
+    $_POST = ['block' => $block, 'markdown' => $markdown] + ($csrf === null ? [] : ['_csrf' => $csrf]);
+    $uri = '/admin-panel/pages/' . $slug . '/blocks' . ($locale === null ? '' : '?locale=' . $locale);
+    $res = ti_capture(fn() => (new AdminRouter($config))->dispatchAdmin($uri));
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_GET = $_POST = [];
+    return $res;
+};
+$read = static fn(string $f): string => is_file($site . '/content/' . $f) ? (string) file_get_contents($site . '/content/' . $f) : '';
+
+// существующий опубликованный перевод
+$aboutRuBefore = $read('about.md');
+file_put_contents($site . '/content/about.en.md', "---\ntitle: About us\npublished: true\nimages:\n  - old.jpg\n---\n\n## block: hero\n\nOld hero\n\n## block: content\n\nEnglish about text.\n");
+[$st, $body] = $saveBlock('about', 'en', 'content', 'Edited English text. [Team](/en/team) and [x](/en/about?a=1#b) [home](/en) [keep](/enterprise) <a href="/en/team">t</a>.');
+$en = $read('about.en.md');
+check($st === 200 && str_contains($body, '"ok":true'), 'сохранение блока перевода: ok', $st . ' ' . $body);
+check(str_contains($en, 'Edited English text.') && str_contains($en, 'Old hero') && !str_contains($en, 'English about text.'), 'перевод: заменён только указанный блок, другие блоки перевода на месте', $en);
+check(str_contains($en, 'About us') && str_contains($en, 'old.jpg') && str_contains($en, 'updated_at:'), 'перевод: прочий front matter не тронут, updated_at записан', $en);
+check($read('about.md') === $aboutRuBefore, 'перевод: оригинал не изменён');
+check(str_contains($en, '[Team](/team)') && str_contains($en, '[x](/about?a=1#b)') && str_contains($en, '[home](/)') && str_contains($en, '[keep](/enterprise)') && str_contains($en, '<a href="/team">t</a>'), 'перевод: префикс языка убран из внутренних ссылок, /enterprise не тронут', $en);
+[$st, $body] = $public('/en/about');
+check($st === 200 && str_contains($body, 'Edited English text.'), 'страница /en/about показывает сохранённый текст', $body);
+
+// нет файла перевода — создаётся
+file_put_contents($site . '/content/team.md', "---\ntitle: Команда\npublished: true\ntemplate: default\nimages:\n  - team.jpg\ncustomizer: /customizer/x\n---\n\n## block: hero\n\nРусский hero team.\n\n## block: content\n\nРусский текст team. [О нас](/about)\n");
+@unlink($site . '/content/team.en.md');
+$teamRuBefore = $read('team.md');
+$_SESSION = ['admin_authenticated' => true, 'csrf_token' => 'tok'];
+[$st, $body] = $public('/en/team');
+check(str_contains($body, 'data-save-url="/admin-panel/pages/team/blocks?locale=en"'), 'нет перевода: редактор на /en/team включён (первая правка создаст перевод)');
+[$st, $body] = $saveBlock('team', 'en', 'hero', 'English hero team.');
+$en = $read('team.en.md');
+check($st === 200 && $en !== '', 'нет перевода: файл team.en.md создан', $st . ' ' . $body);
+check(str_contains($en, 'English hero team.') && str_contains($en, 'Русский текст team.') && str_contains($en, 'Русский hero team.') === false, 'новый перевод: правленый блок заменён, остальные блоки скопированы из оригинала', $en);
+check(preg_match('/^---\n(.*?)\n---/s', $en, $m) === 1 && str_contains($m[1], 'published: true') && str_contains($m[1], 'title:') && str_contains($m[1], 'Команда') && !str_contains($m[1], 'images') && !str_contains($m[1], 'team.jpg') && !str_contains($m[1], 'customizer') && !str_contains($m[1], 'template'), 'новый перевод: front matter только published, title и updated_at, без общих полей', $en);
+check($read('team.md') === $teamRuBefore, 'новый перевод: оригинал не изменён');
+[$st, $body] = $public('/en/team');
+check($st === 200 && str_contains($body, 'English hero team.') && str_contains($body, 'Русский текст team.'), '/en/team показывает новый перевод целиком', $body);
+[$st, $body] = $public('/team');
+check($st === 200 && str_contains($body, 'Русский hero team.'), '/team по-прежнему оригинал');
+
+// снятый с публикации перевод
+file_put_contents($site . '/content/about.en.md', "---\ntitle: About us\npublished: false\n---\n\n## block: content\n\nDraft English.\n");
+$draftBefore = $read('about.en.md');
+[$st, $body] = $public('/en/about');
+check($st === 200 && !str_contains($body, 'data-inline-edit'), 'перевод снят с публикации: редактор на /en/about выключен (показан оригинал)');
+[$st, $body] = $saveBlock('about', 'en', 'content', 'Should not be saved.');
+check($st === 400 && str_contains($body, 'снят с публикации') && $read('about.en.md') === $draftBefore, 'перевод снят с публикации: сохранение отклонено, файл не изменён', $st . ' ' . $body);
+
+// основной язык и проверки
+file_put_contents($site . '/content/about.en.md', "---\ntitle: About us\npublished: true\n---\n\n## block: content\n\nEnglish again.\n");
+$enBefore = $read('about.en.md');
+[$st, $body] = $saveBlock('about', 'ru', 'content', 'Русский текст about изменён. [Team](/en/team)');
+check($st === 200 && str_contains($read('about.md'), 'Русский текст about изменён. [Team](/en/team)') && $read('about.en.md') === $enBefore, 'locale=ru: пишется оригинал как раньше, ссылки не трогаются, перевод не изменён', $st . ' ' . $body);
+[$st, $body] = $saveBlock('about', null, 'content', 'Русский текст about снова.');
+check($st === 200 && str_contains($read('about.md'), 'Русский текст about снова.') && $read('about.en.md') === $enBefore, 'без locale: пишется оригинал, перевод не изменён');
+[$st, $body] = $saveBlock('about', 'de', 'content', 'x');
+check($st === 400 && str_contains($body, 'Неизвестный язык'), 'неизвестный язык отклонён', $st . ' ' . $body);
+[$st, $body] = $saveBlock('about', '../en', 'content', 'x');
+check($st === 400 && $read('about.en.md') === $enBefore, 'язык с обходом пути отклонён', $st . ' ' . $body);
+[$st, $body] = $saveBlock('..%2Fabout', 'en', 'content', 'x');
+check($st === 400 && $read('about.en.md') === $enBefore, 'адрес страницы с обходом пути отклонён', $st . ' ' . $body);
+[$st, $body] = $saveBlock('about', 'en', 'content', 'x', 'wrong');
+check($st === 403 && $read('about.en.md') === $enBefore, 'неверный CSRF: перевод не сохранён', $st . ' ' . $body);
 $_SESSION = [];
 
 // ---------------------------------------------------------------- админка и Alpine

@@ -145,6 +145,76 @@ class PageWriter
         $this->invalidateAfterSave($slug, true);
     }
 
+    /**
+     * Inline-edit на странице перевода (с 0.10.0): блок пишется в файл перевода {slug}.{язык}.md.
+     *
+     * Файл перевода есть и опубликован — заменяется (или добавляется) один блок его текста, updated_at;
+     * остальной front matter не трогается. Файл есть, но снят с публикации — ошибка, файл не меняется.
+     * Файла нет — он создаётся: front matter только published: true, title из оригинала (если есть)
+     * и updated_at; текст — все блоки оригинала, чтобы остальные блоки не пропали, с заменённым
+     * правленым блоком. Общие поля (фото, ссылки, шаблон…) в перевод не записываются: они берутся из оригинала.
+     * Язык должен быть языком перевода из списка службы locale.
+     */
+    public function saveTranslationBlock(string $slug, string $locale, string $blockName, string $markdown): void
+    {
+        if (!preg_match('/^\w+$/', $blockName)) {
+            throw new InvalidArgumentException('Некорректное имя блока');
+        }
+        $locale = strtolower(trim($locale));
+        if (!preg_match(SiteLocale::PATTERN, $locale) || !in_array($locale, SiteLocale::translationLocales(), true)) {
+            throw new InvalidArgumentException('Неизвестный язык страницы');
+        }
+        $slug = trim($slug, '/');
+        if ($slug === '') {
+            $slug = 'index';
+        }
+        foreach (explode('/', $slug) as $segment) {
+            if (!preg_match('/^[a-zA-Z0-9_-]+$/', $segment)) {
+                throw new InvalidArgumentException('Некорректный адрес страницы');
+            }
+        }
+        if (PageLoader::translationLocale($slug, SiteLocale::translationLocales()) !== null) {
+            throw new InvalidArgumentException('Некорректный адрес страницы');
+        }
+
+        $originalPath = $this->pageLoader->slugToPath($slug);
+        if (!is_file($originalPath)) {
+            throw new RuntimeException('Страница не найдена');
+        }
+        $translationPath = $this->pageLoader->slugToPath($slug, $locale);
+        $contentRoot = realpath((string) $this->config['content_path']);
+        $dir = realpath(dirname($translationPath));
+        if ($contentRoot === false || $dir === false || !str_starts_with($dir . '/', rtrim($contentRoot, '/') . '/')) {
+            throw new InvalidArgumentException('Некорректный адрес страницы');
+        }
+        if (is_link($translationPath)) {
+            throw new InvalidArgumentException('Некорректный адрес страницы');
+        }
+
+        if (is_file($translationPath)) {
+            $existing = $this->renderer->parseFile($translationPath);
+            $frontMatter = $existing['front_matter'];
+            if (empty($frontMatter['published'])) {
+                throw new RuntimeException('Перевод снят с публикации — блок не сохранён. Опубликуйте перевод или правьте файл вручную.');
+            }
+            $rawBlocks = $existing['blocks'];
+        } else {
+            $original = $this->renderer->parseFile($originalPath);
+            $frontMatter = ['published' => true];
+            if (array_key_exists('title', $original['front_matter'])) {
+                $frontMatter['title'] = $original['front_matter']['title'];
+            }
+            $rawBlocks = $original['blocks'];
+        }
+
+        $rawBlocks[$blockName] = $markdown;
+        $frontMatter['updated_at'] = date('c');
+
+        FileWriter::write($translationPath, $this->renderer->serialize($frontMatter, $rawBlocks));
+        $this->cache->delete('page:' . $slug . '@' . $locale);
+        $this->invalidateAfterSave($slug, false);
+    }
+
     public function rename(string $oldSlug, string $newSlug): void
     {
         if ($oldSlug === $newSlug) {

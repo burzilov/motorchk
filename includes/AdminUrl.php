@@ -42,9 +42,12 @@ class AdminUrl
         return $published ? self::publicPage($slug) : self::previewPage($slug);
     }
 
-    public static function pageBlocks(string $slug): string
+    /** Адрес сохранения блока. С $locale (язык перевода, с 0.10.0) — запись в файл перевода. */
+    public static function pageBlocks(string $slug, ?string $locale = null): string
     {
-        return self::page($slug) . '/blocks';
+        $url = self::page($slug) . '/blocks';
+
+        return $locale !== null && $locale !== '' ? $url . '?locale=' . rawurlencode($locale) : $url;
     }
 
     public static function slugFromPath(string $path): ?string

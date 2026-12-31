@@ -1206,6 +1206,7 @@ class AdminRouter
 
         $block = trim((string) ($_POST['block'] ?? ''));
         $markdown = (string) ($_POST['markdown'] ?? '');
+        $locale = strtolower(trim((string) ($_GET['locale'] ?? $_POST['locale'] ?? '')));
 
         if ($block === '') {
             http_response_code(400);
@@ -1214,12 +1215,56 @@ class AdminRouter
         }
 
         try {
-            $this->pageWriter->saveBlock($slug, $block, $markdown);
+            if ($locale === '' || $locale === SiteLocale::default()) {
+                $this->pageWriter->saveBlock($slug, $block, $markdown);
+            } elseif (in_array($locale, SiteLocale::translationLocales(), true)) {
+                $markdown = $this->normalizeTranslationLinks($markdown, $locale);
+                $this->pageWriter->saveTranslationBlock($slug, $locale, $block, $markdown);
+            } else {
+                throw new InvalidArgumentException('Неизвестный язык страницы');
+            }
             echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
         } catch (Throwable $e) {
             http_response_code(400);
             echo json_encode(['error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
         }
+    }
+
+    /**
+     * Ссылки в блоке, сохранённом со страницы перевода (с 0.10.0): при показе плагин языков
+     * добавляет к внутренним ссылкам префикс языка (/about → /en/about), и в редактор попадает
+     * уже изменённый адрес. Убираем префикс этого языка у внутренних ссылок Markdown и <a href>,
+     * чтобы при следующем показе он не задваивался. Ядро само знает адреса переводов (/en/about,
+     * docs/11-locale.md), плагины для этого не вызываются.
+     */
+    private function normalizeTranslationLinks(string $markdown, string $locale): string
+    {
+        $prefix = '/' . $locale;
+        $fix = static function (string $url) use ($prefix): string {
+            if ($url === $prefix) {
+                return '/';
+            }
+            if (str_starts_with($url, $prefix . '/') || str_starts_with($url, $prefix . '?') || str_starts_with($url, $prefix . '#')) {
+                $rest = substr($url, strlen($prefix));
+
+                return str_starts_with($rest, '/') ? $rest : '/' . $rest;
+            }
+
+            return $url;
+        };
+
+        // [текст](/en/about), [текст](</en/about>), [текст](/en/about "подсказка")
+        $markdown = (string) preg_replace_callback(
+            '/(\]\(\s*<?)(\/(?!\/)[^\s)>]*)/u',
+            static fn(array $m): string => $m[1] . $fix($m[2]),
+            $markdown
+        );
+        // оставшийся HTML: <a href="/en/about">
+        return (string) preg_replace_callback(
+            '/(<a\b[^>]*?\shref=)(["\'])(\/(?!\/)[^"\']*)\2/i',
+            static fn(array $m): string => $m[1] . $m[2] . $fix($m[3]) . $m[2],
+            $markdown
+        );
     }
 
     private function handleDeletePage(string $slug): void

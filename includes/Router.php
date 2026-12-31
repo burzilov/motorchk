@@ -483,11 +483,21 @@ class Router
         $scripts = PageScripts::normalize($frontMatter['scripts'] ?? []);
         $pagePublished = !empty($frontMatter['published']);
         $adminEditUrl = AdminUrl::page($slug);
-        // inline-edit пишет в оригинал страницы — на других языках выключен
+        // inline-edit: на основном языке пишет в оригинал, на языке перевода — в файл перевода
+        // (с 0.10.0, docs/11-locale.md). Снятый с публикации перевод не правится: по его адресу показан оригинал.
         Session::startIfCookie();
-        $canEdit = ($options['editable'] ?? true) && !empty($_SESSION['admin_authenticated']) && $locale === $defaultLocale;
+        $canEdit = ($options['editable'] ?? true) && !empty($_SESSION['admin_authenticated']);
+        $editLocale = null;
+        if ($canEdit && $locale !== $defaultLocale && in_array($locale, SiteLocale::translationLocales(), true)) {
+            $editLocale = $locale;
+            $translationPath = $this->pageLoader->slugToPath($slug, $locale);
+            if (is_file($translationPath)) {
+                $translationFm = $this->renderer->parseFile($translationPath)['front_matter'];
+                $canEdit = !empty($translationFm['published']);
+            }
+        }
         $pluginVars = $options['vars'] ?? [];
-        $inlineEditSaveUrl = $canEdit ? AdminUrl::pageBlocks($slug) : '';
+        $inlineEditSaveUrl = $canEdit ? AdminUrl::pageBlocks($slug, $editLocale) : '';
         $inlineEditCsrf = $canEdit ? Csrf::token() : '';
         $config = $this->config;
         Form::setConfig($this->config);
