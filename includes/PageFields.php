@@ -10,6 +10,12 @@ final class PageFields
 
     public const PLACEMENTS = ['main', 'aside'];
 
+    /**
+     * Ключи front matter, которые в переводе берутся из файла перевода (с 0.9.0).
+     * Все остальные ключи перевода берутся из оригинала. published — признак готовности перевода.
+     */
+    public const TRANSLATABLE = ['title', 'description', 'og_title', 'og_description'];
+
     /** Ключи front matter, которые плагины не могут регистрировать или перезаписывать через поля. */
     public const RESERVED = [
         'title',
@@ -73,6 +79,12 @@ final class PageFields
             throw new InvalidArgumentException('registerPageField(): validate должен быть callable');
         }
 
+        // translatable (с 0.9.0): true — в переводе значение берётся из файла перевода; по умолчанию поле общее
+        $translatable = $spec['translatable'] ?? false;
+        if (!is_bool($translatable)) {
+            throw new InvalidArgumentException('registerPageField(): translatable — true или false');
+        }
+
         return [
             'key' => $key,
             'plugin' => $plugin,
@@ -84,7 +96,62 @@ final class PageFields
             'default' => $spec['default'] ?? ($type === 'checkbox' ? false : ''),
             'show_when' => self::normalizeShowWhen($spec['show_when'] ?? null),
             'validate' => $validate,
+            'translatable' => $translatable,
         ];
+    }
+
+    /**
+     * Ключи front matter, которые в переводе берутся из файла перевода: TRANSLATABLE ядра
+     * и поля плагинов с "translatable": true (с 0.9.0).
+     *
+     * @param iterable<array<string, mixed>> $fields зарегистрированные поля страницы
+     * @return list<string>
+     */
+    public static function translatableKeys(iterable $fields): array
+    {
+        $keys = self::TRANSLATABLE;
+        foreach ($fields as $field) {
+            if (($field['translatable'] ?? false) === true && isset($field['key']) && is_string($field['key'])) {
+                $keys[] = $field['key'];
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
+
+    /**
+     * Страница перевода: front matter оригинала, поверх — только переводимые ключи из перевода;
+     * published и служебный locale — из перевода, блоки (текст) — из перевода (с 0.9.0).
+     * Так перевод отличается от оригинала только текстами, даже если в его файле остались старые
+     * значения общих полей (фото, ссылки, порядок и т. п.). Пустое значение оригинала тоже общее.
+     *
+     * @param array<string, mixed> $original страница основного языка
+     * @param array<string, mixed> $translation страница перевода
+     * @param list<string> $translatable
+     * @return array<string, mixed>
+     */
+    public static function mergeTranslation(array $original, array $translation, array $translatable): array
+    {
+        $base = (array) ($original['front_matter'] ?? []);
+        $tr = (array) ($translation['front_matter'] ?? []);
+        foreach ($translatable as $key) {
+            if (array_key_exists($key, $tr)) {
+                $base[$key] = $tr[$key];
+            }
+        }
+        if (array_key_exists('published', $tr)) {
+            $base['published'] = $tr['published'];
+        } else {
+            unset($base['published']);
+        }
+        if (array_key_exists('locale', $tr)) {
+            $base['locale'] = $tr['locale'];
+        }
+
+        $merged = $translation;
+        $merged['front_matter'] = $base;
+
+        return $merged;
     }
 
     /**

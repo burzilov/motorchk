@@ -540,6 +540,19 @@ class PluginManager
     }
 
     /**
+     * Ключи front matter, переводимые в файлах переводов: ключи ядра и поля плагинов
+     * с "translatable": true (с 0.9.0). Загружает плагины с полями редактора страницы.
+     *
+     * @return list<string>
+     */
+    public function translatablePageKeys(): array
+    {
+        $this->bootPageFields();
+
+        return PageFields::translatableKeys($this->pageFields);
+    }
+
+    /**
      * @internal PluginContext::registerPagePanel()
      * @param array<string, mixed> $spec
      */

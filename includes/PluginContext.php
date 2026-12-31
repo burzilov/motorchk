@@ -528,8 +528,12 @@ final class PluginContext
      *   options?: array<string, string|array<string, string>>,
      *   default?: mixed,
      *   show_when?: array{template?: string|list<string>, section?: string|list<string>},
-     *   validate?: callable
+     *   validate?: callable,
+     *   translatable?: bool
      * } $spec
+     *
+     * translatable (с 0.9.0): true — на странице перевода значение поля берётся из файла перевода.
+     * По умолчанию (false) поле общее: перевод показывает значение из оригинала.
      */
     public function registerPageField(string $key, array $spec): void
     {

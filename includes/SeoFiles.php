@@ -148,7 +148,8 @@ class SeoFiles
                         continue;
                     }
                     $translation = $this->pageLoader->loadBySlug($slug, true, $locale);
-                    if ($translation !== null && !self::excluded($translation['front_matter'])) {
+                    // noindex/sitemap — общие поля: берутся из оригинала (с 0.9.0)
+                    if ($translation !== null && !self::excluded($page['front_matter'])) {
                         $locales[$locale] = ['path' => SiteLocale::url($path, $locale, 'alternate'), 'lastmod' => self::mtime($this->pageLoader->slugToPath($slug, $locale))];
                     }
                 }

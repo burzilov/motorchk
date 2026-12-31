@@ -152,7 +152,8 @@ class Router
                 return;
             }
             if ($translateTo !== null) {
-                $page = $this->pageLoader->loadBySlug($slug, false, $translateTo) ?? $page;
+                $translation = $this->pageLoader->loadBySlug($slug, false, $translateTo);
+                $page = $translation !== null ? $this->mergeTranslation($page, $translation) : $page;
             }
 
             header('X-Robots-Tag: noindex');
@@ -166,7 +167,8 @@ class Router
             return;
         }
         if ($translateTo !== null) {
-            $page = $this->pageLoader->loadBySlug($slug, true, $translateTo) ?? $page;
+            $translation = $this->pageLoader->loadBySlug($slug, true, $translateTo);
+            $page = $translation !== null ? $this->mergeTranslation($page, $translation) : $page;
         }
 
         if (SeoFiles::noindex($page['front_matter'])) {
@@ -215,6 +217,22 @@ class Router
     private function manager(): PluginManager
     {
         return $this->pluginManager ??= new PluginManager($this->config);
+    }
+
+    /**
+     * Перевод поверх оригинала (с 0.9.0): общие поля front matter — из оригинала, переводимые
+     * (PageFields::TRANSLATABLE и поля плагинов с translatable: true) и текст — из перевода.
+     *
+     * @param array<string, mixed> $original
+     * @param array<string, mixed> $translation
+     * @return array<string, mixed>
+     */
+    private function mergeTranslation(array $original, array $translation): array
+    {
+        $manager = $this->manager();
+        $keys = $manager->hasPluginsDir() ? $manager->translatablePageKeys() : PageFields::TRANSLATABLE;
+
+        return PageFields::mergeTranslation($original, $translation, $keys);
     }
 
     /**

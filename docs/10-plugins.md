@@ -189,7 +189,7 @@ return static function (PluginContext $plugin): void {
 | `submissions()->create($formId, $payload, $contract, $ip)` | заявка в разделе «Заявки» админки (`mail_status: pending`); возвращает `['id' => …, 'path' => …, 'data' => …]`. `$contract` — подписи полей: `[['name' => 'email', 'type' => 'email', 'required' => true, 'label' => 'Email']]`; необязательный `'highlight' => true` — значение выделяется цветом в карточке заявки и в таблице «Заявок» (что выделять, решает плагин; с 0.8.9) |
 | `submissions()->markMail($formId, $id, 'sent' \| 'failed', $error = null)` | итог отправки письма по заявке; текст ошибки сохраняется только для `failed` |
 | `submissions()->registerForm($formId, $label, $columns)` | одна вкладка «Заявок» и столбцы по умолчанию. Нужен `"submission_forms": true`. Подробнее ниже |
-| `registerPageField($key, $spec)` | поле в редакторе страницы; значение в front matter. Нужен `"page_fields": true`. С 0.8.5 |
+| `registerPageField($key, $spec)` | поле в редакторе страницы; значение в front matter. Нужен `"page_fields": true`. С 0.8.5. `translatable: true` (с 0.9.0) — на странице перевода значение берётся из файла перевода; по умолчанию поле общее и берётся из оригинала (docs/11-locale.md) |
 | `registerPagePanel($id, $spec)` | HTML-панель в редакторе страницы (`render` callable). Нужен `"page_fields": true`. С 0.8.5 |
 | `pages()->load/create/updateMeta/delete/children` | работа со страницами сайта и частичное обновление front matter. С 0.8.5 |
 | `pages()->duplicate($slug, $title, $leaf, $options)` | копия страницы с переводами под новым адресом (черновик). С 0.8.11 |
